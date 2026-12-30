@@ -1,0 +1,9 @@
+{
+  "skills": [
+    {
+      "id": "example-custom",
+      "name": "Example custom skill",
+      "description": "Example editable skill. Replace with your own."
+    }
+  ]
+}

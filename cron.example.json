@@ -1,0 +1,18 @@
+{
+  "jobs": [
+    {
+      "id": "morning-digest",
+      "agent": "example",
+      "schedule": "0 9 * * *",
+      "prompt": "What are the key things I should focus on today? Give me a brief morning digest.",
+      "chatId": "YOUR_CHAT_ID"
+    },
+    {
+      "id": "weekly-review",
+      "agent": "example",
+      "schedule": "0 18 * * 0",
+      "prompt": "Review the past week. Summarize what was accomplished and what needs attention.",
+      "chatId": "headless"
+    }
+  ]
+}

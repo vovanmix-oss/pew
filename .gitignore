@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+.env.*
+*.log
+*.log.*
+*.tmp
+.authorized_chats
+**/.authorized_chats
+config.json
+cron.json
+skills.json
+agents/*/MEMORY.md
+agents/*
+!agents/example/
+agents/example/*
+!agents/example/agent.md

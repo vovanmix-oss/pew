@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# pew-service: Manage PEW as a macOS LaunchAgent (background service)
+# - Auto-starts on system restart (RunAtLoad)
+# - Auto-restarts on crash (KeepAlive)
+# - Idempotent: safe to run multiple times
+#
+# Usage: pew-service <install|uninstall|restart|update>
+
+set -e
+
+LABEL="com.pew.agent"
+PLIST_NAME="${LABEL}.plist"
+
+# Resolve script/project paths
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+MAIN_TS="$ROOT/src/main.ts"
+
+# LaunchAgent plist path
+LAUNCH_AGENTS_DIR="$HOME/Library/LaunchAgents"
+PLIST_PATH="$LAUNCH_AGENTS_DIR/$PLIST_NAME"
+
+# Log paths
+LOG_DIR="$HOME/.pew/logs"
+LOG_FILE="$LOG_DIR/pew.log"
+CRASH_LOG="$LOG_DIR/pew-crash.log"
+
+# Resolve stable node path (avoids Homebrew Cellar version drift)
+resolve_node_path() {
+  local node_path=""
+  if command -v node &>/dev/null; then
+    node_path="$(command -v node)"
+    # Prefer stable symlinks over versioned Cellar paths
+    if [[ "$node_path" == /opt/homebrew/Cellar/node/* ]]; then
+      if [[ -x /opt/homebrew/opt/node/bin/node ]]; then
+        node_path="/opt/homebrew/opt/node/bin/node"
+      elif [[ -x /opt/homebrew/bin/node ]]; then
+        node_path="/opt/homebrew/bin/node"
+      fi
+    elif [[ "$node_path" == /usr/local/Cellar/node/* ]]; then
+      if [[ -x /usr/local/opt/node/bin/node ]]; then
+        node_path="/usr/local/opt/node/bin/node"
+      elif [[ -x /usr/local/bin/node ]]; then
+        node_path="/usr/local/bin/node"
+      fi
+    fi
+  else
+    for candidate in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
+      if [[ -x "$candidate" ]]; then
+        node_path="$candidate"
+        break
+      fi
+    done
+  fi
+  if [[ -z "$node_path" ]]; then
+    echo "pew-service: error: node not found. Install Node.js (e.g. via Homebrew)." >&2
+    exit 1
+  fi
+  echo "$node_path"
+}
+
+# Escape a string for safe embedding in XML text nodes
+xml_escape() {
+  printf '%s' "$1" | sed \
+    -e 's/&/\&amp;/g' \
+    -e 's/</\&lt;/g' \
+    -e 's/>/\&gt;/g' \
+    -e 's/"/\&quot;/g' \
+    -e "s/'/\&apos;/g"
+}
+
+# Generate plist XML
+generate_plist() {
+  local node_path_esc
+  local label_esc
+  local main_ts_esc
+  local log_file_esc
+  local root_esc
+  local crash_log_esc
+  node_path_esc="$(xml_escape "$1")"
+  label_esc="$(xml_escape "$LABEL")"
+  main_ts_esc="$(xml_escape "$MAIN_TS")"
+  log_file_esc="$(xml_escape "$LOG_FILE")"
+  root_esc="$(xml_escape "$ROOT")"
+  crash_log_esc="$(xml_escape "$CRASH_LOG")"
+  cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>${label_esc}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>${node_path_esc}</string>
+		<string>--max-old-space-size=2048</string>
+		<string>--experimental-strip-types</string>
+		<string>--experimental-transform-types</string>
+		<string>--no-warnings</string>
+		<string>${main_ts_esc}</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PEW_LOG_FILE</key>
+		<string>${log_file_esc}</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>${root_esc}</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>${crash_log_esc}</string>
+</dict>
+</plist>
+PLIST
+}
+
+# Install: write plist, bootstrap, kickstart
+do_install() {
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "pew-service: error: macOS only. Use systemd or similar on Linux." >&2
+    exit 1
+  fi
+
+  if [[ ! -f "$MAIN_TS" ]]; then
+    echo "pew-service: error: main entry not found: $MAIN_TS" >&2
+    exit 1
+  fi
+
+  NODE_PATH="$(resolve_node_path)"
+  mkdir -p "$LAUNCH_AGENTS_DIR"
+  mkdir -m 700 -p "$LOG_DIR"
+  chmod 700 "$LOG_DIR" 2>/dev/null || true
+  touch "$LOG_FILE" "$CRASH_LOG"
+  chmod 600 "$LOG_FILE" "$CRASH_LOG" 2>/dev/null || true
+
+  # Write plist (idempotent: overwrite)
+  (umask 077 && generate_plist "$NODE_PATH" > "$PLIST_PATH")
+  chmod 600 "$PLIST_PATH" 2>/dev/null || true
+  echo "pew-service: wrote $PLIST_PATH"
+
+  # Unload any existing service first (idempotent: no-op if not loaded)
+  DOMAIN="gui/$(id -u)"
+  SERVICE_TARGET="${DOMAIN}/${LABEL}"
+  launchctl bootout "$DOMAIN" "$PLIST_PATH" 2>/dev/null || true
+  launchctl unload "$PLIST_PATH" 2>/dev/null || true
+  sleep 2
+
+  # Clear disabled state (critical for reliable restart after bootout)
+  launchctl enable "$SERVICE_TARGET" 2>/dev/null || true
+
+  # Bootstrap (load) and start
+  launchctl bootstrap "$DOMAIN" "$PLIST_PATH" 2>/dev/null || launchctl load "$PLIST_PATH"
+  launchctl kickstart -k "$SERVICE_TARGET"
+
+  echo "pew-service: PEW background service installed and started."
+  echo "  Logs: $LOG_FILE (app) / $CRASH_LOG (crashes)"
+  echo "  Restart after code update: pew-service restart"
+  echo "  Stop: pew-service uninstall"
+}
+
+# Restart: stop and start the service (call after code update)
+do_restart() {
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "pew-service: error: macOS only." >&2
+    exit 1
+  fi
+
+  if [[ ! -f "$PLIST_PATH" ]]; then
+    echo "pew-service: service not installed (no plist at $PLIST_PATH). Run pew-service install first." >&2
+    exit 1
+  fi
+
+  DOMAIN="gui/$(id -u)"
+  SERVICE_TARGET="${DOMAIN}/${LABEL}"
+  launchctl bootout "$DOMAIN" "$PLIST_PATH" 2>/dev/null || true
+  launchctl unload "$PLIST_PATH" 2>/dev/null || true
+  sleep 2
+  launchctl enable "$SERVICE_TARGET" 2>/dev/null || true
+  launchctl bootstrap "$DOMAIN" "$PLIST_PATH" 2>/dev/null || launchctl load "$PLIST_PATH"
+  launchctl kickstart -k "$SERVICE_TARGET"
+  echo "pew-service: service restarted."
+}
+
+# Uninstall
+do_uninstall() {
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "pew-service: error: macOS only." >&2
+    exit 1
+  fi
+
+  if [[ ! -f "$PLIST_PATH" ]]; then
+    echo "pew-service: service not installed (no plist at $PLIST_PATH)"
+    exit 0
+  fi
+
+  DOMAIN="gui/$(id -u)"
+  launchctl bootout "$DOMAIN" "$PLIST_PATH" 2>/dev/null || true
+  launchctl unload "$PLIST_PATH" 2>/dev/null || true
+  rm -f "$PLIST_PATH"
+  echo "pew-service: PEW background service uninstalled."
+}
+
+# Update: git pull and restart
+do_update() {
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "pew-service: error: macOS only." >&2
+    exit 1
+  fi
+
+  if [[ ! -f "$PLIST_PATH" ]]; then
+    echo "pew-service: service not installed (no plist at $PLIST_PATH). Run pew-service install first." >&2
+    exit 1
+  fi
+
+  if [[ ! -d "$ROOT/.git" ]]; then
+    echo "pew-service: error: not a git repository ($ROOT)" >&2
+    exit 1
+  fi
+
+  echo "pew-service: pulling latest changes..."
+  (cd "$ROOT" && git pull)
+  do_restart
+}
+
+# Main
+case "${1:-}" in
+  install)   do_install ;;
+  uninstall) do_uninstall ;;
+  restart)   do_restart ;;
+  update)    do_update ;;
+  -h|--help)
+    echo "Usage: pew-service <install|uninstall|restart|update>"
+    echo ""
+    echo "Manage PEW as a macOS LaunchAgent: auto-start on boot, restart on crash."
+    echo "Idempotent: safe to run multiple times."
+    echo ""
+    echo "Commands:"
+    echo "  install    Install and start the background service"
+    echo "  uninstall  Uninstall and stop the background service"
+    echo "  restart    Restart the service (call after code update)"
+    echo "  update     Git pull and restart the service"
+    ;;
+  "")
+    echo "pew-service: error: command required." >&2
+    echo "Usage: pew-service <install|uninstall|restart|update>" >&2
+    exit 1
+    ;;
+  *)
+    echo "pew-service: unknown command: $1" >&2
+    echo "Use pew-service --help for usage." >&2
+    exit 1
+    ;;
+esac

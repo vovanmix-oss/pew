@@ -1,0 +1,39 @@
+{
+  "name": "pew",
+  "version": "0.1.0",
+  "description": "PEW (Pure Execution Wisdom) — minimal agentic harness, filesystem-only persistence, Telegram transport, pi-ai LLM",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "pew-cron": "./bin/pew-cron",
+    "pew-skill-creator": "./bin/pew-skill-creator",
+    "pew-service": "./bin/pew-service"
+  },
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types --experimental-transform-types --no-warnings src/main.ts",
+    "start": "node --max-old-space-size=2048 --experimental-strip-types --experimental-transform-types --no-warnings src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "cron": "node --experimental-strip-types --experimental-transform-types scripts/pew-cron-cli.ts",
+    "skill-creator": "node --experimental-strip-types --experimental-transform-types scripts/pew-skill-creator-cli.ts"
+  },
+  "dependencies": {
+    "@mariozechner/pi-agent-core": "0.55.4",
+    "@mariozechner/pi-ai": "0.55.4",
+    "@mariozechner/pi-coding-agent": "0.55.4",
+    "@sinclair/typebox": "^0.34.0",
+    "ipaddr.js": "^2.3.0",
+    "node-cron": "^4.2.1",
+    "undici": "^7.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/node-cron": "^3.0.11",
+    "typescript": "^5.7.0",
+    "vitest": "^4.0.18"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

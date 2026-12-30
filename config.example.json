@@ -1,0 +1,61 @@
+{
+  "heartbeat_cron": "*/30 * * * *",
+  "subagent": {
+    "config": {
+      "llm": {
+        "model": "llama3.1:8b",
+        "base_url": "http://localhost:11434/v1"
+      },
+      "max_context_tokens": 128000,
+      "compaction_threshold_percent": 85,
+      "max_iterations": 15
+    }
+  },
+  "agents": [
+    {
+      "name": "example",
+      "client": {
+        "type": "telegram",
+        "token_env": "TELEGRAM_BOT_TOKEN_EXAMPLE"
+      },
+      "config": {
+        "llm": {
+          "provider": "anthropic",
+          "model": "claude-sonnet-4-20250514",
+          "api_key_env": "ANTHROPIC_API_KEY"
+        }
+      }
+    },
+    {
+      "name": "local-agent",
+      "client": {
+        "type": "telegram",
+        "token_env": "TELEGRAM_BOT_TOKEN_LOCAL"
+      },
+      "config": {
+        "llm": {
+          "model": "llama3.1:8b",
+          "base_url": "http://localhost:11434/v1"
+        },
+        "max_context_tokens": 128000,
+        "compaction_threshold_percent": 85,
+        "max_iterations": 15
+      }
+    },
+    {
+      "name": "remote-agent",
+      "client": {
+        "type": "telegram",
+        "token_env": "TELEGRAM_BOT_TOKEN_REMOTE"
+      },
+      "config": {
+        "llm": {
+          "model": "Qwen/Qwen2.5-7B-Instruct",
+          "base_url": "http://192.168.1.10:8000/v1",
+          "api_key_env": "VLLM_API_KEY"
+        },
+        "max_iterations": 25
+      }
+    }
+  ]
+}
