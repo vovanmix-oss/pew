@@ -53,12 +53,20 @@ async function assertAgentExistsInConfig(agentName: string): Promise<void> {
 function parseArgs(args: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
-    if (args[i].startsWith("--") && args[i].length > 2) {
-      const key = args[i].slice(2);
+    const token = args[i];
+    if (token.startsWith("--") && token.length > 2) {
+      const eq = token.indexOf("=");
+      if (eq !== -1) {
+        out[token.slice(2, eq)] = token.slice(eq + 1);
+        continue;
+      }
+      const key = token.slice(2);
       const val = args[i + 1];
-      if (val && !val.startsWith("--")) {
+      if (val !== undefined && !val.startsWith("--")) {
         out[key] = val;
         i++;
+      } else {
+        out[key] = "true";
       }
     }
   }
@@ -75,6 +83,10 @@ async function main(): Promise<void> {
   switch (cmd) {
     case "list": {
       const jobs = await loadCronSchedule(SCHEDULE_PATH);
+      if (opts.json === "true") {
+        console.log(JSON.stringify(jobs, null, 2));
+        return;
+      }
       if (jobs.length === 0) {
         console.log("No cron jobs scheduled.");
         return;
@@ -95,6 +107,10 @@ async function main(): Promise<void> {
       if (!j) {
         console.error(`Job "${id}" not found.`);
         process.exit(1);
+      }
+      if (opts.json === "true") {
+        console.log(JSON.stringify(j, null, 2));
+        return;
       }
       console.log(`id: ${j.id}`);
       console.log(`agent: ${j.agent}`);
@@ -147,6 +163,10 @@ async function main(): Promise<void> {
       const schedule = opts.schedule !== undefined ? opts.schedule.trim() : existing.schedule;
       const prompt = opts.prompt !== undefined ? opts.prompt.trim() : existing.prompt;
       const chatId = opts.chat !== undefined ? opts.chat.trim() : existing.chatId;
+      if (!newAgent || !prompt || !chatId) {
+        console.error("Error: --agent, --prompt, and --chat must be non-empty when provided.");
+        process.exit(1);
+      }
       if (!isValidCronExpression(schedule)) {
         console.error(`Invalid cron expression: ${schedule}`);
         process.exit(1);

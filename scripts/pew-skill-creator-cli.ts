@@ -37,12 +37,20 @@ Commands:
 function parseArgs(args: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
-    if (args[i].startsWith("--") && args[i].length > 2) {
-      const key = args[i].slice(2);
+    const token = args[i];
+    if (token.startsWith("--") && token.length > 2) {
+      const eq = token.indexOf("=");
+      if (eq !== -1) {
+        out[token.slice(2, eq)] = token.slice(eq + 1);
+        continue;
+      }
+      const key = token.slice(2);
       const val = args[i + 1];
-      if (val && !val.startsWith("--")) {
+      if (val !== undefined && !val.startsWith("--")) {
         out[key] = val;
         i++;
+      } else {
+        out[key] = "true";
       }
     }
   }
@@ -59,6 +67,10 @@ async function main(): Promise<void> {
   switch (cmd) {
     case "list": {
       if (!existsSync(SKILLS_JSON)) {
+        if (opts.json === "true") {
+          console.log("[]");
+          return;
+        }
         console.log("No skills.json found. Editable skills: (none)");
         return;
       }
@@ -66,6 +78,10 @@ async function main(): Promise<void> {
         skills?: Array<{ id: string; name: string; description: string }>;
       };
       const skills = Array.isArray(raw.skills) ? raw.skills : [];
+      if (opts.json === "true") {
+        console.log(JSON.stringify(skills, null, 2));
+        return;
+      }
       if (skills.length === 0) {
         console.log("Editable skills: (none)");
         return;

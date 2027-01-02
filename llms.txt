@@ -1,0 +1,25 @@
+# PEW (Pure Execution Wisdom)
+
+> Minimal single-process agentic harness with filesystem-only persistence (`MEMORY.md`), Telegram transport, cron schedules, adaptive heartbeat, and SSRF-safe `web_fetch`.
+
+## Requirements
+- Node.js >= 22 (`--experimental-strip-types`)
+
+## CLI Tools
+- `pew-cron list [--json]` — list scheduled cron jobs
+- `pew-cron show --id <id> [--json]` — show one job
+- `pew-cron add --id <id> --agent <agent> --schedule "<cron>" --prompt "<prompt>" --chat <chatId|headless>`
+- `pew-cron edit --id <id> [--agent <a>] [--schedule "<cron>"] [--prompt "<p>"] [--chat <c>]`
+- `pew-cron delete --id <id>`
+- `pew-skill-creator list [--json]` — list editable skills from `skills.json`
+- `pew-skill-creator create --id <id> --name <name> --description <desc>`
+
+## Architecture
+- `src/harness.ts` — universal `triggerAgent` entry point
+- `src/agent.ts` — think → act → observe loop (`pi-ai`)
+- `src/url-sanitizer.ts` — SSRF guard with DNS-connect-time validation via `ipaddr.js`
+- `src/config-schema.ts` — TypeBox schema validator enforcing safe unique agent names
+
+## Verification
+- `npm run typecheck` — TypeScript check (`tsc --noEmit`)
+- `npm test` — Vitest test suite (requires Node >= 22)
